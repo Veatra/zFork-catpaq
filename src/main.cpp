@@ -23,7 +23,7 @@ int RunApplication(HINSTANCE hInstance, int nCmdShow, const std::wstring& initia
     app.settings.InitPaths();
     app.settings.Load();
 
-    // Phase 1: external zpaqfranz.exe (JSONL). Phase 2 will swap in
+    // Phase 2A: external zpaqfranz.exe (JSONL). Phase 2B will swap in
     // CreateStaticBackend() here without touching the UI.
     app.backend = CreateExeBackend();
     app.backendAvailable = app.backend && app.backend->Locate();

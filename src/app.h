@@ -7,6 +7,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "core/archive_backend.h"
 #include "core/archive_types.h"
@@ -25,8 +26,14 @@ struct AppState {
 
     std::shared_ptr<const ArchiveData> archive; // loaded listing (nullptr = none)
     std::wstring archivePath;                   // path being loaded / loaded
+    ArchiveType archiveType = ArchiveType::Unknown; // magic detected when opened
     std::wstring currentDir;                    // filesystem directory shown by Browse
     bool busy = false;                          // a backend operation is running
+
+    // Session-only passwords (never persisted): -key / -franzen. Cleared on
+    // CloseArchive and after a failed listing so the user is prompted again.
+    std::wstring passwordAes;
+    std::wstring passwordFranzen;
 
     // Hooks installed by the main window.
     std::function<void(const std::wstring&, int)> log;           // Log tab
@@ -34,6 +41,10 @@ struct AppState {
     std::function<void()> commandsChanged;                       // refresh menu/toolbar state
     std::function<void()> applyFontAndLayout;                    // settings changed fonts/zoom
     std::function<void(const std::wstring&)> requestOpenArchive; // Browse double-click on .zpaq
+    // files to extract (empty = all) and -until version (0 = latest)
+    std::function<void(const std::vector<std::wstring>&, int)> requestExtract;
+    // files to test (empty = whole archive) and -all (every version)
+    std::function<void(const std::vector<std::wstring>&, bool)> requestTest;
 
     int Scale(int px) const { return MulDiv(px, (int)dpi, 96); }
 

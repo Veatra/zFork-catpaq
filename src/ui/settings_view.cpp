@@ -84,7 +84,7 @@ void SettingsView::UpdateZoomLabel() {
 void SettingsView::UpdateFontInfo() {
     if (!app_ || !fontInfo_) return;
     wchar_t buf[160];
-    swprintf(buf, 160, L"%s, %d pt", app_->settings.fontFace.c_str(), app_->settings.fontPt);
+    swprintf(buf, 160, L"%ls, %d pt", app_->settings.fontFace.c_str(), app_->settings.fontPt);
     SetControlText(fontInfo_, buf);
 }
 
@@ -129,11 +129,11 @@ void SettingsView::OnChooseFont() {
 void SettingsView::OnAssociations() {
     if (!app_) return;
     MessageBoxW(hwnd_,
-                L"File association registration is not implemented in the Phase 1 skeleton.\n"
+                L"File association registration is not implemented yet (deferred to a later phase).\n"
                 L"(The original Catpaq writes HKEY_CLASSES_ROOT\\.zpaq and .franzen entries; this will be\n"
                 L"ported behind a confirmation prompt in a later phase.)",
                 L"Catpaq - File associations", MB_OK | MB_ICONINFORMATION);
-    app_->Log(L"File associations: not implemented in the Phase 1 skeleton.", kSevWarn);
+    app_->Log(L"File associations: not implemented yet (deferred to a later phase).", kSevWarn);
 }
 
 void SettingsView::Layout() {

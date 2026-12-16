@@ -50,7 +50,11 @@ private:
     void OnOpenArchive();
     void OpenArchive(const std::wstring& path);
     void CloseArchive();
-    void RunStubOperation(OpKind kind, bool allVersions);
+    void OnExtractRequested(const std::vector<std::wstring>& files, int untilVersion);
+    void OnTestRequested(const std::vector<std::wstring>& files, bool allVersions);
+    std::vector<std::wstring> CurrentSelection() const;
+    bool EnsurePasswords(std::wstring& aes, std::wstring& franzen);
+    bool BeginOperation(const OpRequest& req, const std::wstring& startStatus);
     void DoAbort();
     void CaptureColumnWidths();
     void SaveWindowState();
@@ -75,5 +79,4 @@ private:
     std::unique_ptr<SettingsView> settings_;
     std::wstring statusPart0_;
 };
-
 } // namespace catpaq

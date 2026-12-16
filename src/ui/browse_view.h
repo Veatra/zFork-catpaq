@@ -32,6 +32,9 @@ public:
     void Relayout();
     void ApplyDpi();
 
+    // Full path of the selected row (filesystem path or archive entry).
+    std::vector<std::wstring> SelectedPaths() const;
+
 private:
     struct Row {
         std::wstring name;
@@ -54,6 +57,8 @@ private:
     void UpdateHeaderLabels();
     void UpdateModeUi();
     void ActivateRow(int visIndex);
+    void ShowContextMenu(int visIndex, POINT pt);
+    void HandleContextCommand(int cmd, int visIndex);
 
     AppState* app_ = nullptr;
     HWND hwnd_ = nullptr;

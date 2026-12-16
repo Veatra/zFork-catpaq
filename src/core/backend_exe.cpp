@@ -128,7 +128,9 @@ std::wstring BackendExe::BuildCommandLine(const OpRequest& req, bool redactPassw
             break;
         case OpKind::Test:
             cmd += L" t " + QuoteArg(req.archivePath);
-            if (!req.destPath.empty()) cmd += L" -to " + QuoteArg(req.destPath);
+            for (const auto& f : req.files) cmd += L" " + QuoteArg(f);
+            if (!req.findText.empty()) cmd += L" -find " + QuoteArg(req.findText);
+            if (!req.replaceText.empty()) cmd += L" -replace " + QuoteArg(req.replaceText);
             if (req.allVersions) cmd += L" -all";
             cmd += L" -catpaqmode -json";
             break;
@@ -157,13 +159,13 @@ std::wstring BackendExe::BuildCommandLine(const OpRequest& req, bool redactPassw
 }
 
 bool BackendExe::Start(const OpRequest& req) {
-    if (req.kind != OpKind::List) {
+    if (req.kind == OpKind::Add || req.kind == OpKind::Hash) {
         auto* ev = new BackendEvent();
         ev->kind = BackendEventKind::Log;
         ev->op = req.kind;
         ev->severity = kSevWarn;
         ev->text = std::wstring(L"Operation '") + OpKindName(req.kind) +
-                   L"' is not implemented in the Phase 1 skeleton (list-only backend).";
+                   L"' is not implemented yet (Add/Hash are deferred to Phase 2B).";
         Post(ev);
         return false;
     }
@@ -355,15 +357,23 @@ void BackendExe::Worker(OpRequest req) {
     busy_.store(false);
 
     if (exitCode == 0 && !wasCancelled) {
-        auto ready = std::make_shared<ArchiveData>(std::move(data));
-        auto* ev = new BackendEvent();
-        ev->kind = BackendEventKind::DataReady;
-        ev->op = req.kind;
-        ev->data = ready;
-        Post(ev);
+        if (req.kind == OpKind::List) {
+            auto ready = std::make_shared<ArchiveData>(std::move(data));
+            auto* ev = new BackendEvent();
+            ev->kind = BackendEventKind::DataReady;
+            ev->op = req.kind;
+            ev->data = ready;
+            Post(ev);
+        } else {
+            // Extract / Test: the listing model is untouched; report success
+            // (per-file messages were already forwarded as Log events).
+            makeLog(std::wstring(OpKindName(req.kind)) + L" finished successfully.", kSevInfo);
+        }
     } else if (!wasCancelled) {
-        makeLog(L"zpaqfranz pakka failed (exit code " + std::to_wstring(exitCode) + L")", kSevError);
-        if (!data.entries.empty()) {
+        makeLog(std::wstring(L"zpaqfranz ") + OpKindName(req.kind) + L" failed (exit code " +
+                    std::to_wstring(exitCode) + L")",
+                kSevError);
+        if (req.kind == OpKind::List && !data.entries.empty()) {
             makeLog(L"Partial listing discarded (" + std::to_wstring(data.entries.size()) + L" entries read).",
                     kSevWarn);
         }

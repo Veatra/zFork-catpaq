@@ -294,6 +294,10 @@ void BrowseView::UpdateModeUi() {
     if (drive_) EnableWindow(drive_, arch ? FALSE : TRUE);
     if (upBtn_) ShowWindow(upBtn_, arch ? SW_HIDE : SW_SHOW);
     if (backBtn_) ShowWindow(backBtn_, arch ? SW_SHOW : SW_HIDE);
+    // Row 1 reserves space for either ".." (filesystem mode) or "Back to
+    // files" (archive mode); re-run the deferred layout so the buttons on
+    // the right always sit flush against the edge without a stale gap.
+    Layout();
 }
 
 void BrowseView::Layout() {
@@ -302,49 +306,68 @@ void BrowseView::Layout() {
     GetClientRect(hwnd_, &rc);
     const int cw = rc.right - rc.left;
     const int ch = rc.bottom - rc.top;
+    if (cw <= 0 || ch <= 0) return;
     const int m = app_->Scale(8);
     const int gap = app_->Scale(4);
     const int hCtl = app_->Scale(24);
     const int y1 = m;
 
-    const int driveW = app_->Scale(92);
-    const int goW = app_->Scale(44);
-    const int upW = app_->Scale(40);
-    const int refW = app_->Scale(72);
-    const int backW = app_->Scale(112);
-    const int reserved = 4 * gap + goW + upW + refW + backW;
-    const int pathX = m + driveW + gap;
-    int pathW = cw - m - pathX - reserved;
-    if (pathW < app_->Scale(60)) pathW = app_->Scale(60);
+    // Row 1 is laid out from the right edge leftwards: [Back to files] is
+    // only shown in archive mode, then [Refresh] [..] [Go]. The path edit
+    // takes whatever is left between the drive combo and the Go button; it
+    // shrinks to zero instead of ever overlapping a button.
+    const int driveW = app_->Scale(96);
+    const int goW = app_->Scale(48);
+    const int upW = app_->Scale(38);
+    const int refW = app_->Scale(76);
+    const int backW = app_->Scale(116);
+    const bool showBack = (mode_ == Mode::Archive);
 
-    if (drive_) MoveWindow(drive_, m, y1, driveW, app_->Scale(240), TRUE);
-    if (path_) MoveWindow(path_, pathX, y1, pathW, hCtl, TRUE);
-    int x = pathX + pathW;
-    x += gap;
-    if (goBtn_) MoveWindow(goBtn_, x, y1, goW, hCtl, TRUE);
-    x += goW + gap;
-    if (upBtn_) MoveWindow(upBtn_, x, y1, upW, hCtl, TRUE);
-    x += upW + gap;
-    if (refreshBtn_) MoveWindow(refreshBtn_, x, y1, refW, hCtl, TRUE);
-    x += refW + gap;
-    if (backBtn_) MoveWindow(backBtn_, x, y1, backW, hCtl, TRUE);
-
-    const int y2 = y1 + hCtl + gap;
-    const int labelW = app_->Scale(44);
-    const int filterX = m + labelW;
-    int filterW = app_->Scale(240);
-    if (filterX + filterW + app_->Scale(80) > cw - m) {
-        filterW = cw - m - filterX - app_->Scale(80);
+    int right = cw - m;
+    int backX = 0;
+    if (showBack) {
+        backX = right - backW;
+        right = backX - gap;
     }
-    if (filterW < app_->Scale(60)) filterW = app_->Scale(60);
-    if (filterLabel_) MoveWindow(filterLabel_, m, y2 + app_->Scale(3), labelW, app_->Scale(20), TRUE);
-    if (filterEdit_) MoveWindow(filterEdit_, filterX, y2, filterW, hCtl, TRUE);
-    const int infoX = filterX + filterW + app_->Scale(8);
-    const int infoW = cw - m - infoX;
-    if (info_) MoveWindow(info_, infoX, y2 + app_->Scale(3), infoW > 0 ? infoW : 0, app_->Scale(20), TRUE);
+    const int refX = right - refW;
+    right = refX - gap;
+    int upX = 0;
+    if (!showBack) {
+        upX = right - upW;
+        right = upX - gap;
+    }
+    const int goX = right - goW;
+    right = goX - gap;
+    const int pathX = m + driveW + gap;
+    int pathW = right - pathX;
+    if (pathW < 0) pathW = 0;
+
+    // Row 2: [Filter: label] [edit ..........] [info, right-aligned]
+    const int y2 = y1 + hCtl + gap;
+    const int labelW = app_->Scale(42);
+    const int filterX = m + labelW;
+    const int infoW = std::min(app_->Scale(360), (cw - 2 * m) / 2);
+    const int infoX = cw - m - infoW;
+    int filterW = infoX - gap - filterX;
+    if (filterW < 0) filterW = 0;
 
     const int yList = y2 + hCtl + gap;
-    if (list_) MoveWindow(list_, m, yList, cw - 2 * m > 0 ? cw - 2 * m : 0, ch - yList - m > 0 ? ch - yList - m : 0, TRUE);
+    const int listW = cw - 2 * m;
+    const int listH = ch - yList - m;
+
+    const WindowMove moves[] = {
+        {drive_,        m,      y1,                           driveW, app_->Scale(220)},
+        {path_,         pathX,  y1,                           pathW,  hCtl},
+        {goBtn_,        goX,    y1,                           goW,    hCtl},
+        {upBtn_,        upX,    y1,                           upW,    hCtl},
+        {refreshBtn_,   refX,   y1,                           refW,   hCtl},
+        {backBtn_,      backX,  y1,                           backW,  hCtl},
+        {filterLabel_,  m,      y2 + app_->Scale(4),          labelW, app_->Scale(18)},
+        {filterEdit_,   filterX, y2,                          filterW, hCtl},
+        {info_,         infoX,  y2 + app_->Scale(4),          infoW > 0 ? infoW : 0, app_->Scale(18)},
+        {list_,         m,      yList,                        listW > 0 ? listW : 0, listH > 0 ? listH : 0},
+    };
+    DeferMoveWindows(hwnd_, moves, (int)(sizeof(moves) / sizeof(moves[0])));
 }
 
 void BrowseView::ApplyDpi() {
@@ -361,9 +384,8 @@ void BrowseView::ActivateRow(int visIndex) {
     if (visIndex < 0 || visIndex >= (int)visible_.size()) return;
     const Row& r = allRows_[(size_t)visible_[(size_t)visIndex]];
     if (mode_ == Mode::Archive) {
-        const std::wstring msg = L"Extract is not implemented in the Phase 1 skeleton (list-only backend): " + r.fullPath;
-        app_->Log(msg, kSevWarn);
-        app_->Status(L"Archive entry: " + r.fullPath);
+        // Double-click on an archive entry opens the extract dialog for it.
+        if (app_->requestExtract) app_->requestExtract({r.fullPath}, 0);
         return;
     }
     if (r.isDir) {
@@ -375,6 +397,73 @@ void BrowseView::ActivateRow(int visIndex) {
         app_->requestOpenArchive(r.fullPath);
     } else {
         app_->Status(L"Selected: " + r.fullPath);
+    }
+}
+
+std::vector<std::wstring> BrowseView::SelectedPaths() const {
+    std::vector<std::wstring> paths;
+    const int vi = SelectedListIndex(list_);
+    if (vi >= 0 && vi < (int)visible_.size()) {
+        const int ri = visible_[(size_t)vi];
+        if (ri >= 0 && ri < (int)allRows_.size()) paths.push_back(allRows_[(size_t)ri].fullPath);
+    }
+    return paths;
+}
+
+void BrowseView::ShowContextMenu(int visIndex, POINT pt) {
+    if (!app_) return;
+    HMENU menu = CreatePopupMenu();
+    if (!menu) return;
+
+    const bool hasRow = visIndex >= 0 && visIndex < (int)visible_.size();
+    if (mode_ == Mode::Archive) {
+        AppendMenuW(menu, MF_STRING | (hasRow ? MF_ENABLED : MF_GRAYED), IDM_CTX_EXTRACT_SELECTED,
+                    L"Extract selected entry...");
+        AppendMenuW(menu, MF_STRING, IDM_CTX_TEST, L"Test archive");
+        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(menu, MF_STRING, IDM_CTX_REFRESH, L"Refresh");
+    } else {
+        bool isArchive = false;
+        if (hasRow) {
+            const Row& r = allRows_[(size_t)visible_[(size_t)visIndex]];
+            const std::wstring ext = ExtensionOf(r.name);
+            isArchive = !r.isDir && (ext == L"zpaq" || ext == L"franzen");
+        }
+        AppendMenuW(menu, MF_STRING | (isArchive ? MF_ENABLED : MF_GRAYED), IDM_CTX_OPEN,
+                    L"Open archive");
+        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(menu, MF_STRING, IDM_CTX_REFRESH, L"Refresh");
+    }
+
+    SetForegroundWindow(GetAncestor(hwnd_, GA_ROOT));
+    const int cmd = (int)TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd_, nullptr);
+    DestroyMenu(menu);
+    PostMessageW(hwnd_, WM_NULL, 0, 0);
+    if (cmd) HandleContextCommand(cmd, visIndex);
+}
+
+void BrowseView::HandleContextCommand(int cmd, int visIndex) {
+    if (!app_) return;
+    switch (cmd) {
+        case IDM_CTX_EXTRACT_SELECTED: {
+            const auto paths = SelectedPaths();
+            if (!paths.empty() && app_->requestExtract) app_->requestExtract(paths, 0);
+            break;
+        }
+        case IDM_CTX_TEST:
+            if (app_->requestTest) app_->requestTest({}, false);
+            break;
+        case IDM_CTX_OPEN:
+            if (visIndex >= 0 && visIndex < (int)visible_.size()) {
+                const Row& r = allRows_[(size_t)visible_[(size_t)visIndex]];
+                if (!r.isDir && app_->requestOpenArchive) app_->requestOpenArchive(r.fullPath);
+            }
+            break;
+        case IDM_CTX_REFRESH:
+            Refresh();
+            break;
+        default:
+            break;
     }
 }
 
@@ -466,6 +555,20 @@ LRESULT BrowseView::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPa
                     case 5: SetCellText(di, r.ext); break;
                     default: SetCellText(di, L""); break;
                 }
+                return 0;
+            }
+            if (hdr->code == NM_RCLICK) {
+                auto* ia = reinterpret_cast<NMITEMACTIVATE*>(lParam);
+                if (ia->iItem >= 0) {
+                    LVITEMW it{};
+                    it.mask = LVIF_STATE;
+                    it.state = LVIS_SELECTED | LVIS_FOCUSED;
+                    it.stateMask = LVIS_SELECTED | LVIS_FOCUSED;
+                    SendMessageW(list_, LVM_SETITEMSTATE, (WPARAM)ia->iItem, (LPARAM)&it);
+                }
+                POINT pt{};
+                GetCursorPos(&pt);
+                ShowContextMenu(ia->iItem, pt);
                 return 0;
             }
             if (hdr->code == NM_DBLCLK) {

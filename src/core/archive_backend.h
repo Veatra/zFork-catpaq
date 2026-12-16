@@ -1,6 +1,6 @@
-// Operations the UI can request from a backend. Phase 1 only implements List
-// through BackendExe; Phase 2 (direct static embedding) implements the same set
-// without any subprocess.
+// Operations the UI can request from a backend. Phase 2A implements List,
+// Extract and Test through BackendExe; Phase 2B (direct static embedding)
+// implements the same set plus Add/Hash without any subprocess.
 #pragma once
 
 #include <windows.h>
@@ -27,8 +27,8 @@ inline const wchar_t* OpKindName(OpKind k) {
     return L"?";
 }
 
-// Bit flags for OpRequest::flags (kept minimal in Phase 1; mirrors the
-// switches catpaq's Add/Extract dialogs pass through to zpaqfranz).
+// Bit flags for OpRequest::flags (kept minimal; mirrors the switches
+// catpaq's Add/Extract dialogs pass through to zpaqfranz).
 enum OpFlag : uint32_t {
     kOpForce       = 1u << 0,
     kOpVerbose     = 1u << 1,
@@ -44,7 +44,7 @@ struct OpRequest {
     std::wstring passwordAes;          // -key
     std::wstring passwordFranzen;      // -franzen
     int untilVersion = 0;              // -until (0 = none)
-    bool allVersions = false;          // -all (list) / test all versions
+    bool allVersions = false;          // -all (list/extract/test)
     std::wstring findText;             // -find
     std::wstring replaceText;          // -replace
     uint32_t flags = 0;
@@ -115,11 +115,11 @@ public:
     virtual std::wstring BuildCommandLine(const OpRequest& req, bool redactPasswords) const = 0;
 };
 
-// Factory for the Phase 1 backend (external zpaqfranz.exe, JSONL protocol).
+// Factory for the external backend (zpaqfranz.exe, JSONL protocol).
 std::unique_ptr<IArchiveBackend> CreateExeBackend();
 
-// Factory for the Phase 2 backend (direct static embedding). Returns nullptr
-// in the Phase 1 skeleton; the UI never names a concrete backend class.
+// Factory for the Phase 2B backend (direct static embedding). Returns nullptr
+// in Phase 2A; the UI never names a concrete backend class.
 std::unique_ptr<IArchiveBackend> CreateStaticBackend();
 
 } // namespace catpaq

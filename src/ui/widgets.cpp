@@ -123,4 +123,40 @@ void SetFontToChildren(HWND parent, HFONT font) {
     }, (LPARAM)font);
 }
 
+void DeferMoveWindows(HWND parent, const WindowMove* moves, int count) {
+    if (!parent || !moves || count <= 0) return;
+
+    bool deferred = false;
+    HDWP dwp = BeginDeferWindowPos(count);
+    if (dwp) {
+        deferred = true;
+        for (int i = 0; i < count; ++i) {
+            const WindowMove& m = moves[i];
+            if (!m.hwnd) continue;
+            // SWP_NOCOPYBITS: never blit the control's old pixels to its new
+            // position (that is what leaves half-erased button captions).
+            dwp = DeferWindowPos(dwp, m.hwnd, nullptr, m.x, m.y, m.cx, m.cy,
+                                 SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS);
+            if (!dwp) {
+                deferred = false;
+                break;
+            }
+        }
+        if (deferred) EndDeferWindowPos(dwp);
+    }
+
+    if (!deferred) {
+        for (int i = 0; i < count; ++i) {
+            const WindowMove& m = moves[i];
+            if (!m.hwnd) continue;
+            MoveWindow(m.hwnd, m.x, m.y, m.cx, m.cy, TRUE);
+        }
+    }
+
+    // Erase + repaint everything that is not a child window: this clears the
+    // pixels left behind by controls that shrank or moved, and RDW_ALLCHILDREN
+    // makes every control redraw itself at its final position.
+    RedrawWindow(parent, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
+}
+
 } // namespace catpaq

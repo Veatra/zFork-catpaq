@@ -133,7 +133,7 @@ std::wstring FormatSize(uint64_t bytes) {
         v /= 1024.0;
         ++u;
     }
-    swprintf(buf, 96, L"%.2f %s", v, kUnits[u]);
+    swprintf(buf, 96, L"%.2f %ls", v, kUnits[u]);
     return buf;
 }
 

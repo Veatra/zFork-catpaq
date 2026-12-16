@@ -59,35 +59,41 @@ void VersionsView::Layout() {
     GetClientRect(hwnd_, &rc);
     const int cw = rc.right - rc.left;
     const int ch = rc.bottom - rc.top;
+    if (cw <= 0 || ch <= 0) return;
     const int m = app_->Scale(8);
     const int rowH = app_->Scale(22);
     const int infoH = app_->Scale(20);
 
     const int yInfo = m;
-    if (info_) MoveWindow(info_, m, yInfo, (cw - 2 * m > 0) ? cw - 2 * m : 0, infoH, TRUE);
-
     const int yFilter = yInfo + infoH + app_->Scale(4);
-    const int labelW = app_->Scale(44);
+    const int labelW = app_->Scale(42);
     const int showW = app_->Scale(150);
     const int showX = cw - m - showW;
-    if (filterLabel_) MoveWindow(filterLabel_, m, yFilter + app_->Scale(3), labelW, rowH, TRUE);
-    const int editX = m + labelW;
-    const int editW = (showX - app_->Scale(8) - editX > app_->Scale(60)) ? showX - app_->Scale(8) - editX : app_->Scale(60);
-    if (filterEdit_) MoveWindow(filterEdit_, editX, yFilter, editW, rowH, TRUE);
-    if (showAllBtn_) MoveWindow(showAllBtn_, showX, yFilter, showW, rowH, TRUE);
+    const int filterX = m + labelW;
+    int filterW = showX - app_->Scale(8) - filterX;
+    if (filterW < 0) filterW = 0;
 
     const int yList = yFilter + rowH + app_->Scale(6);
     const int bottomH = app_->Scale(40);
-    const int listH = (ch - bottomH - yList > 0) ? ch - bottomH - yList : 0;
-    if (list_) MoveWindow(list_, m, yList, (cw - 2 * m > 0) ? cw - 2 * m : 0, listH, TRUE);
+    int listH = ch - bottomH - yList;
+    if (listH < 0) listH = 0;
 
     const int yBottom = ch - bottomH + app_->Scale(4);
     const int trackLabelW = app_->Scale(300);
-    const int trackW = (cw - 2 * m - trackLabelW - app_->Scale(8) > app_->Scale(120))
-                           ? cw - 2 * m - trackLabelW - app_->Scale(8)
-                           : app_->Scale(120);
-    if (track_) MoveWindow(track_, m, yBottom, trackW, app_->Scale(32), TRUE);
-    if (trackLabel_) MoveWindow(trackLabel_, m + trackW + app_->Scale(8), yBottom + app_->Scale(6), trackLabelW, rowH, TRUE);
+    const int trackW = cw - 2 * m - trackLabelW - app_->Scale(8);
+    const int trackFinalW = trackW > app_->Scale(120) ? trackW : app_->Scale(120);
+
+    const WindowMove moves[] = {
+        {info_,        m,       yInfo,   cw - 2 * m > 0 ? cw - 2 * m : 0, infoH},
+        {filterLabel_, m,       yFilter + app_->Scale(3), labelW, rowH},
+        {filterEdit_,  filterX, yFilter, filterW, rowH},
+        {showAllBtn_,  showX,   yFilter, showW,   rowH},
+        {list_,        m,       yList,   cw - 2 * m > 0 ? cw - 2 * m : 0, listH},
+        {track_,       m,       yBottom, trackFinalW, app_->Scale(32)},
+        {trackLabel_,  m + trackFinalW + app_->Scale(8), yBottom + app_->Scale(6),
+                       trackLabelW > 0 ? trackLabelW : 0, rowH},
+    };
+    DeferMoveWindows(hwnd_, moves, (int)(sizeof(moves) / sizeof(moves[0])));
 }
 
 void VersionsView::ApplyDpi() {
@@ -221,7 +227,7 @@ void VersionsView::UpdateLabels() {
             SetControlText(info_, L"No archive loaded - use File > Open Archive...");
         } else {
             wchar_t buf[256];
-            swprintf(buf, 256, L"%s  -  %lld files, %lld versions, %lld records  -  %llu rows shown",
+            swprintf(buf, 256, L"%ls  -  %lld files, %lld versions, %lld records  -  %llu rows shown",
                      FileNameOf(data_->archivePath).c_str(), (long long)data_->countFiles,
                      (long long)data_->countVersions, (long long)data_->countRecs,
                      (unsigned long long)rows_.size());
@@ -246,6 +252,55 @@ void VersionsView::UpdateLabels() {
                    std::to_wstring(pos + 1) + L"/" + std::to_wstring(tbVersions_.size()) + L")";
         }
         SetControlText(trackLabel_, text);
+    }
+}
+
+std::vector<std::wstring> VersionsView::SelectedPaths() const {
+    std::vector<std::wstring> paths;
+    const int row = SelectedListIndex(list_);
+    if (row >= 0 && row < (int)rows_.size()) {
+        const std::wstring* path = PathAt(rows_[(size_t)row]);
+        if (path) paths.push_back(*path);
+    }
+    return paths;
+}
+
+void VersionsView::ShowContextMenu(int row, POINT pt) {
+    if (!app_) return;
+    HMENU menu = CreatePopupMenu();
+    if (!menu) return;
+    const bool hasRow = data_ && row >= 0 && row < (int)rows_.size();
+    AppendMenuW(menu, MF_STRING | (hasRow ? MF_ENABLED : MF_GRAYED), IDM_CTX_EXTRACT_SELECTED,
+                L"Extract this version...");
+    AppendMenuW(menu, MF_STRING | (hasRow ? MF_ENABLED : MF_GRAYED), IDM_CTX_EXTRACT_LATEST,
+                L"Extract latest version...");
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(menu, MF_STRING, IDM_CTX_TEST, L"Test archive");
+
+    SetForegroundWindow(GetAncestor(hwnd_, GA_ROOT));
+    const int cmd = (int)TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd_, nullptr);
+    DestroyMenu(menu);
+    PostMessageW(hwnd_, WM_NULL, 0, 0);
+    if (cmd) HandleContextCommand(cmd, row);
+}
+
+void VersionsView::HandleContextCommand(int cmd, int row) {
+    if (!app_) return;
+    if (cmd == IDM_CTX_TEST) {
+        if (app_->requestTest) app_->requestTest({}, false);
+        return;
+    }
+    if (!data_ || row < 0 || row >= (int)rows_.size()) return;
+    const RowRef ref = rows_[(size_t)row];
+    const FileVersion* fv = VersionAt(ref);
+    const std::wstring* path = PathAt(ref);
+    if (!fv || !path) return;
+    if (cmd == IDM_CTX_EXTRACT_SELECTED) {
+        // -until restores the file as it was at that version; a deletion
+        // tombstone has no content, so fall back to the latest version.
+        if (app_->requestExtract) app_->requestExtract({*path}, fv->deleted ? 0 : fv->version);
+    } else if (cmd == IDM_CTX_EXTRACT_LATEST) {
+        if (app_->requestExtract) app_->requestExtract({*path}, 0);
     }
 }
 
@@ -330,6 +385,20 @@ LRESULT VersionsView::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
                     case 4: SetCellText(di, fv->deleted ? L"0 B" : FormatSize(fv->size)); break;
                     default: SetCellText(di, L""); break;
                 }
+                return 0;
+            }
+            if (hdr->code == NM_RCLICK) {
+                auto* ia = reinterpret_cast<NMITEMACTIVATE*>(lParam);
+                if (ia->iItem >= 0) {
+                    LVITEMW it{};
+                    it.mask = LVIF_STATE;
+                    it.state = LVIS_SELECTED | LVIS_FOCUSED;
+                    it.stateMask = LVIS_SELECTED | LVIS_FOCUSED;
+                    SendMessageW(list_, LVM_SETITEMSTATE, (WPARAM)ia->iItem, (LPARAM)&it);
+                }
+                POINT pt{};
+                GetCursorPos(&pt);
+                ShowContextMenu(ia->iItem, pt);
                 return 0;
             }
             if (hdr->code == NM_CUSTOMDRAW) {

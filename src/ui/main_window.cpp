@@ -23,6 +23,12 @@ MainWindow::MainWindow(AppState& app) : app_(app) {
     app_.commandsChanged = [this]() { UpdateCommandStates(); };
     app_.applyFontAndLayout = [this]() { ApplyFontAndLayout(); };
     app_.requestOpenArchive = [this](const std::wstring& path) { OpenArchivePath(path); };
+    app_.requestExtract = [this](const std::vector<std::wstring>& files, int until) {
+        OnExtractRequested(files, until);
+    };
+    app_.requestTest = [this](const std::vector<std::wstring>& files, bool allVersions) {
+        OnTestRequested(files, allVersions);
+    };
 }
 
 MainWindow::~MainWindow() {
@@ -32,6 +38,8 @@ MainWindow::~MainWindow() {
     app_.commandsChanged = nullptr;
     app_.applyFontAndLayout = nullptr;
     app_.requestOpenArchive = nullptr;
+    app_.requestExtract = nullptr;
+    app_.requestTest = nullptr;
     if (font_) {
         DeleteObject(font_);
         font_ = nullptr;
@@ -111,7 +119,7 @@ bool MainWindow::OnCreate() {
     SelectTab(0);
 
     statusPart0_.clear();
-    LogLine(L"Catpaq Win32 0.1.0.0 (Phase 1 skeleton) started.", kSevInfo);
+    LogLine(L"Catpaq Win32 0.2.0.0 (Phase 2A) started.", kSevInfo);
     if (app_.backendAvailable && app_.backend) {
         LogLine(L"Backend: " + app_.backend->ExecutablePath(), kSevInfo);
         SetStatusText(L"Ready.");
@@ -127,8 +135,8 @@ bool MainWindow::OnCreate() {
 
 void MainWindow::CreateToolbar() {
     toolbar_ = CreateWindowExW(0, L"ToolbarWindow32", nullptr,
-                               WS_CHILD | WS_VISIBLE | TBSTYLE_FLAT | TBSTYLE_TOOLTIPS | TBSTYLE_LIST | CCS_TOP |
-                                   CCS_NODIVIDER | CCS_NORESIZE,
+                               WS_CHILD | WS_VISIBLE | TBSTYLE_FLAT | TBSTYLE_TOOLTIPS | TBSTYLE_LIST |
+                                   CCS_NOPARENTALIGN | CCS_NODIVIDER | CCS_NORESIZE,
                                0, 0, 0, 0, hwnd_, (HMENU)(INT_PTR)IDC_TOOLBAR, app_.hInstance, nullptr);
     if (!toolbar_) return;
     SendMessageW(toolbar_, TB_BUTTONSTRUCTSIZE, (WPARAM)sizeof(TBBUTTON), 0);
@@ -212,12 +220,19 @@ void MainWindow::Layout() {
     const int cw = rc.right - rc.left;
     const int ch = rc.bottom - rc.top;
 
+    // Toolbar: TB_AUTOSIZE computes the height, but a CCS_NORESIZE toolbar
+    // keeps its creation width (0 here). Without the explicit MoveWindow it
+    // stays a zero-width window, i.e. invisible above the tab control, and
+    // the tab then starts at y=0.
     int top = 0;
     if (toolbar_) {
         SendMessageW(toolbar_, TB_AUTOSIZE, 0, 0);
         RECT tr{};
         GetWindowRect(toolbar_, &tr);
-        top = tr.bottom - tr.top;
+        int th = tr.bottom - tr.top;
+        if (th < app_.Scale(18)) th = app_.Scale(30);
+        MoveWindow(toolbar_, 0, 0, cw, th, TRUE);
+        top = th;
     }
 
     int statusH = 0;
@@ -232,7 +247,6 @@ void MainWindow::Layout() {
 
     const int tabW = cw > 0 ? cw : 0;
     const int tabH = ch - top - statusH > 0 ? ch - top - statusH : 0;
-    if (tab_) MoveWindow(tab_, 0, top, tabW, tabH, TRUE);
 
     RECT page{0, 0, tabW, tabH};
     if (tab_) {
@@ -248,12 +262,19 @@ void MainWindow::Layout() {
         log_ ? log_->Hwnd() : nullptr,
         settings_ ? settings_->Hwnd() : nullptr,
     };
+
+    // One atomic pass: the tab and all four views are positioned together and
+    // the uncovered area is erased, so resizing never leaves stale pixels.
+    WindowMove moves[1 + kTabCount];
+    int count = 0;
+    if (tab_) moves[count++] = {tab_, 0, top, tabW, tabH};
     for (int i = 0; i < kTabCount; ++i) {
         if (!views[i]) continue;
-        const bool show = (i == activeTab_);
-        MoveWindow(views[i], page.left, page.top, pw, ph, TRUE);
-        ShowWindow(views[i], show ? SW_SHOW : SW_HIDE);
+        ShowWindow(views[i], i == activeTab_ ? SW_SHOW : SW_HIDE);
+        moves[count++] = {views[i], page.left, page.top, pw, ph};
     }
+    DeferMoveWindows(hwnd_, moves, count);
+
     if (activeTab_ >= 0 && activeTab_ < kTabCount && views[activeTab_]) {
         // Make sure the active view is above the tab control after resizes.
         SetWindowPos(views[activeTab_], HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
@@ -345,8 +366,8 @@ void MainWindow::UpdateStatusParts() {
 
     std::wstring archivePart;
     if (app_.archive) {
-        wchar_t buf[256];
-        swprintf(buf, 256, L"%s - %lld files, %lld versions",
+        wchar_t buf[512];
+        swprintf(buf, 512, L"%ls  -  %lld files, %lld versions",
                  FileNameOf(app_.archive->archivePath.empty() ? app_.archivePath : app_.archive->archivePath).c_str(),
                  (long long)app_.archive->countFiles, (long long)app_.archive->countVersions);
         archivePart = buf;
@@ -390,11 +411,15 @@ void MainWindow::OnCommand(int id, int /*code*/) {
         case ID_FILE_OPEN: OnOpenArchive(); break;
         case ID_FILE_CLOSE: CloseArchive(); break;
         case ID_FILE_EXIT: PostMessageW(hwnd_, WM_CLOSE, 0, 0); break;
-        case ID_ARCHIVE_EXTRACT: RunStubOperation(OpKind::Extract, false); break;
-        case ID_ARCHIVE_EXTRACT_ALL: RunStubOperation(OpKind::Extract, true); break;
-        case ID_ARCHIVE_TEST: RunStubOperation(OpKind::Test, false); break;
-        case ID_ARCHIVE_TEST_ALL: RunStubOperation(OpKind::Test, true); break;
-        case ID_ARCHIVE_ADD: RunStubOperation(OpKind::Add, false); break;
+        case ID_ARCHIVE_EXTRACT: OnExtractRequested(CurrentSelection(), 0); break;
+        case ID_ARCHIVE_EXTRACT_ALL: OnExtractRequested({}, 0); break;
+        case ID_ARCHIVE_TEST: OnTestRequested({}, false); break;
+        case ID_ARCHIVE_TEST_ALL: OnTestRequested({}, true); break;
+        case ID_ARCHIVE_ADD:
+            LogLine(L"Add to Archive is deferred to Phase 2B (the dialog and -add JSON flow are not wired yet).",
+                    kSevWarn);
+            SetStatusText(L"Add to Archive is not implemented yet.");
+            break;
         case ID_ARCHIVE_ABORT: DoAbort(); break;
         case ID_VIEW_BROWSE: SelectTab(0); break;
         case ID_VIEW_VERSIONS: SelectTab(1); break;
@@ -453,6 +478,19 @@ void MainWindow::OpenArchive(const std::wstring& path) {
     const std::wstring parent = ParentPath(path);
     if (!parent.empty()) app_.settings.lastDir = parent;
 
+    const ArchiveType type = DetectArchiveType(path);
+    if (type == ArchiveType::Unknown) {
+        ShowError(hwnd_, L"Not a readable ZPAQ archive:\n" + path);
+        SetStatusText(L"Not a readable archive.");
+        return;
+    }
+    // A different archive invalidates passwords remembered for the old one.
+    if (path != app_.archivePath || type != app_.archiveType) {
+        app_.passwordAes.clear();
+        app_.passwordFranzen.clear();
+    }
+    app_.archiveType = type;
+
     // Clear the previous archive while the new listing is being read.
     app_.archive.reset();
     app_.archivePath = path;
@@ -460,35 +498,45 @@ void MainWindow::OpenArchive(const std::wstring& path) {
     if (browse_ && browse_->CurrentMode() == BrowseView::Mode::Archive) browse_->LeaveArchiveMode();
 
     LogLine(L"Opening archive: " + path, kSevInfo);
-    LogLine(std::wstring(L"Archive type: ") + ArchiveTypeName(DetectArchiveType(path)), kSevInfo);
+    LogLine(std::wstring(L"Archive type: ") + ArchiveTypeName(type), kSevInfo);
+    if (type == ArchiveType::ZpaqAes) {
+        LogLine(L"Encrypted archive: an AES password (-key) is required.", kSevInfo);
+    } else if (type == ArchiveType::FranzenOld) {
+        LogLine(L"Obfuscated archive: a Franzen password (-franzen) is required.", kSevInfo);
+    } else if (type == ArchiveType::FranzenNew) {
+        LogLine(L"Encrypted + obfuscated archive: AES (-key) and Franzen (-franzen) passwords are required.", kSevInfo);
+    }
+
+    std::wstring aes, franzen;
+    if (!EnsurePasswords(aes, franzen)) {
+        app_.archivePath.clear();
+        app_.archiveType = ArchiveType::Unknown;
+        LogLine(L"Open cancelled: no password provided.", kSevWarn);
+        SetStatusText(L"Open cancelled.");
+        UpdateStatusParts();
+        UpdateCommandStates();
+        return;
+    }
 
     OpRequest req;
     req.kind = OpKind::List;
     req.archivePath = path;
     req.allVersions = true;
+    req.passwordAes = aes;
+    req.passwordFranzen = franzen;
 
     // BackendExe::Start() spawns the worker thread. The worker posts all
     // events (Log/Progress/DataReady/Completed/Failed) to hwnd_.
-    const bool started = app_.backend->Start(req);
-    if (started) {
-        app_.busy = true;
-        if (log_) log_->SetProgress(0);
-        SetStatusText(L"Reading archive...");
-        UpdateStatusParts();
-        UpdateCommandStates();
-    } else {
-        app_.busy = false;
-        LogLine(L"Cannot start the archive listing operation.", kSevError);
-        SetStatusText(L"Cannot start the archive listing operation.");
-        UpdateStatusParts();
-        UpdateCommandStates();
-    }
+    BeginOperation(req, L"Reading archive...");
 }
 
 void MainWindow::CloseArchive() {
     if (app_.backend && app_.busy) app_.backend->Cancel();
     app_.archive.reset();
     app_.archivePath.clear();
+    app_.archiveType = ArchiveType::Unknown;
+    app_.passwordAes.clear();
+    app_.passwordFranzen.clear();
     if (versions_) versions_->SetArchive(nullptr);
     if (browse_ && browse_->CurrentMode() == BrowseView::Mode::Archive) browse_->LeaveArchiveMode();
     LogLine(L"Archive closed.", kSevInfo);
@@ -497,9 +545,75 @@ void MainWindow::CloseArchive() {
     UpdateCommandStates();
 }
 
-void MainWindow::RunStubOperation(OpKind kind, bool allVersions) {
+std::vector<std::wstring> MainWindow::CurrentSelection() const {
+    if (activeTab_ == 0 && browse_ && browse_->CurrentMode() == BrowseView::Mode::Archive) {
+        return browse_->SelectedPaths();
+    }
+    if (activeTab_ == 1 && versions_) return versions_->SelectedPaths();
+    return {};
+}
+
+bool MainWindow::EnsurePasswords(std::wstring& aes, std::wstring& franzen) {
+    aes = app_.passwordAes;
+    franzen = app_.passwordFranzen;
+    const bool needAes = (app_.archiveType == ArchiveType::ZpaqAes ||
+                          app_.archiveType == ArchiveType::FranzenNew);
+    const bool needFranzen = (app_.archiveType == ArchiveType::FranzenOld ||
+                              app_.archiveType == ArchiveType::FranzenNew);
+
+    bool rememberAes = false;
+    bool rememberFranzen = false;
+
+    if (needAes && aes.empty()) {
+        bool remember = true;
+        if (!PromptPassword(hwnd_, L"AES Password Required", L"Enter AES password (-key):", aes, remember)) {
+            return false;
+        }
+        rememberAes = remember;
+    }
+    if (needFranzen && franzen.empty()) {
+        bool remember = true;
+        if (!PromptPassword(hwnd_, L"Franzen Password Required", L"Enter Franzen password (-franzen):", franzen,
+                            remember)) {
+            return false;
+        }
+        rememberFranzen = remember;
+    }
+    // Only cache passwords once every required prompt succeeded, so cancelling
+    // the second prompt of an AES+Franzen archive leaves no partial state.
+    if (rememberAes) app_.passwordAes = aes;
+    if (rememberFranzen) app_.passwordFranzen = franzen;
+    return true;
+}
+
+bool MainWindow::BeginOperation(const OpRequest& req, const std::wstring& startStatus) {
+    if (!app_.backend) return false;
+    if (app_.busy) {
+        SetStatusText(L"Another operation is still running.");
+        return false;
+    }
+    if (log_) log_->SetProgress(0);
+    taskbar_.SetProgress(hwnd_, 0);
+
+    if (!app_.backend->Start(req)) {
+        app_.busy = false;
+        const std::wstring msg = std::wstring(L"Cannot start ") + OpKindName(req.kind) + L".";
+        LogLine(msg, kSevError);
+        SetStatusText(msg);
+        UpdateStatusParts();
+        UpdateCommandStates();
+        return false;
+    }
+    app_.busy = true;
+    SetStatusText(startStatus);
+    UpdateStatusParts();
+    UpdateCommandStates();
+    return true;
+}
+
+void MainWindow::OnExtractRequested(const std::vector<std::wstring>& files, int untilVersion) {
     if (!app_.backend) return;
-    if (!app_.archive) {
+    if (!app_.archive || app_.archivePath.empty()) {
         SetStatusText(L"No archive loaded.");
         return;
     }
@@ -507,15 +621,70 @@ void MainWindow::RunStubOperation(OpKind kind, bool allVersions) {
         SetStatusText(L"Another operation is still running.");
         return;
     }
-    OpRequest req;
-    req.kind = kind;
-    req.archivePath = app_.archivePath;
-    req.allVersions = allVersions;
-    // Phase 1 backend: posts a Log event explaining it is list-only and
-    // returns false without starting a worker.
-    if (!app_.backend->Start(req)) {
-        SetStatusText(std::wstring(OpKindName(kind)) + L" is not implemented in the Phase 1 skeleton.");
+
+    ExtractOptions opt;
+    if (!PromptExtract(hwnd_, app_.archivePath, files, untilVersion, opt)) return;
+
+    std::wstring aes, franzen;
+    if (!EnsurePasswords(aes, franzen)) {
+        SetStatusText(L"Extract cancelled: no password provided.");
+        return;
     }
+
+    OpRequest req;
+    req.kind = OpKind::Extract;
+    req.archivePath = app_.archivePath;
+    req.destPath = opt.destPath;
+    req.untilVersion = opt.untilVersion;
+    req.allVersions = opt.allVersions;
+    req.findText = opt.findText;
+    req.replaceText = opt.replaceText;
+    if (opt.force) req.flags |= kOpForce;
+    if (opt.selectedOnly) req.files = files;
+    req.passwordAes = aes;
+    req.passwordFranzen = franzen;
+
+    LogLine(L"Extract to: " + opt.destPath +
+                (opt.selectedOnly ? L"  (" + std::to_wstring(files.size()) + L" selected file(s))"
+                                  : L"  (all files)") +
+                (opt.untilVersion > 0 ? L"  -until " + std::to_wstring(opt.untilVersion) : L"") +
+                (opt.allVersions ? L"  -all" : L"") + (opt.force ? L"  -force" : L""),
+            kSevInfo);
+
+    // BuildCommandLine logs the exact (password-redacted) command line when
+    // the worker starts; progress and per-file messages arrive as events.
+    BeginOperation(req, opt.untilVersion > 0
+                            ? L"Extracting version " + std::to_wstring(opt.untilVersion) + L"..."
+                            : L"Extracting...");
+}
+
+void MainWindow::OnTestRequested(const std::vector<std::wstring>& files, bool allVersions) {
+    if (!app_.backend) return;
+    if (!app_.archive || app_.archivePath.empty()) {
+        SetStatusText(L"No archive loaded.");
+        return;
+    }
+    if (app_.busy) {
+        SetStatusText(L"Another operation is still running.");
+        return;
+    }
+
+    std::wstring aes, franzen;
+    if (!EnsurePasswords(aes, franzen)) {
+        SetStatusText(L"Test cancelled: no password provided.");
+        return;
+    }
+
+    OpRequest req;
+    req.kind = OpKind::Test;
+    req.archivePath = app_.archivePath;
+    req.files = files;
+    req.allVersions = allVersions;
+    req.passwordAes = aes;
+    req.passwordFranzen = franzen;
+
+    LogLine(allVersions ? L"Testing every version..." : L"Testing archive...", kSevInfo);
+    BeginOperation(req, allVersions ? L"Testing every version..." : L"Testing archive...");
 }
 
 void MainWindow::DoAbort() {
@@ -540,14 +709,20 @@ void MainWindow::OnBackendEvent(BackendEvent* ev) {
             const ProgressInfo& p = ev->progress;
             if (log_) log_->SetProgress(p.percent);
             taskbar_.SetProgress(hwnd_, p.percent);
-            std::wstring s = L"Listing: " + std::to_wstring(p.percent) + L"%";
+            std::wstring phase = p.phase;
+            if (phase == L"dec") phase = L"reading archive";
+            else if (phase == L"lst") phase = L"listing";
+            else if (phase == L"ext") phase = ev->op == OpKind::Extract ? L"extracting" : L"testing";
+            else if (phase == L"prg") phase = L"per-file";
+            std::wstring s = std::wstring(OpKindName(ev->op)) + L": " + std::to_wstring(p.percent) + L"%";
+            if (p.filePercent >= 0) s += L"  (file " + std::to_wstring(p.filePercent) + L"%)";
             if (p.total > 0) {
                 s += L"  (" + FormatSize((uint64_t)std::max<int64_t>(0, p.done)) + L" / " +
                      FormatSize((uint64_t)p.total) + L")";
             } else if (p.done > 0) {
                 s += L"  (" + std::to_wstring(p.done) + L")";
             }
-            if (!p.phase.empty()) s += L"  [" + p.phase + L"]";
+            if (!phase.empty()) s += L"  [" + phase + L"]";
             if (p.etaSec >= 0) s += L"  ETA " + std::to_wstring(p.etaSec) + L"s";
             SetStatusText(s);
             break;
@@ -559,11 +734,15 @@ void MainWindow::OnBackendEvent(BackendEvent* ev) {
             app_.archivePath = ev->data->archivePath;
             if (versions_) versions_->SetArchive(app_.archive);
             if (browse_ && browse_->CurrentMode() == BrowseView::Mode::Archive) browse_->ShowArchive(app_.archive);
-            wchar_t buf[256];
-            swprintf(buf, 256, L"Loaded %s: %llu file entries, %llu global versions, %lld records.",
+            wchar_t buf[512];
+            swprintf(buf, 512, L"Loaded %ls: %llu file entries, %llu global versions, %lld records.",
                      FileNameOf(app_.archivePath).c_str(), (unsigned long long)ev->data->entries.size(),
                      (unsigned long long)ev->data->versions.size(), (long long)ev->data->countRecs);
             LogLine(buf, kSevInfo);
+            // Reflect the loaded archive in the status bar immediately (the
+            // middle pane switches from "Loading ..." to name + counts).
+            UpdateStatusParts();
+            UpdateCommandStates();
             break;
         }
 
@@ -571,15 +750,26 @@ void MainWindow::OnBackendEvent(BackendEvent* ev) {
             app_.busy = false;
             if (log_) log_->SetProgress(ev->cancelled ? 0 : 100);
             taskbar_.Clear(hwnd_);
+            const std::wstring opName = OpKindName(ev->op);
             if (ev->cancelled) {
-                LogLine(L"Operation cancelled.", kSevWarn);
-                SetStatusText(L"Cancelled.");
+                LogLine(opName + L" cancelled.", kSevWarn);
+                SetStatusText(opName + L" cancelled.");
             } else if (ev->exitCode == 0) {
-                SetStatusText(app_.archive ? L"Ready." : L"Ready. (no listing data)");
+                if (ev->op == OpKind::List) {
+                    SetStatusText(app_.archive ? L"Ready." : L"Ready. (no listing data)");
+                } else {
+                    SetStatusText(opName + L" finished.");
+                }
             } else {
-                const std::wstring msg = L"Listing failed (exit code " + std::to_wstring(ev->exitCode) + L").";
+                const std::wstring msg = opName + L" failed (exit code " + std::to_wstring(ev->exitCode) + L").";
                 LogLine(msg, kSevError);
                 SetStatusText(msg);
+                if (ev->op == OpKind::List) {
+                    // Usually a wrong password (or a damaged index): forget the
+                    // cached passwords so the next Open prompts again.
+                    app_.passwordAes.clear();
+                    app_.passwordFranzen.clear();
+                }
             }
             UpdateStatusParts();
             UpdateCommandStates();
@@ -755,6 +945,8 @@ LRESULT MainWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPa
             app_.commandsChanged = nullptr;
             app_.applyFontAndLayout = nullptr;
             app_.requestOpenArchive = nullptr;
+            app_.requestExtract = nullptr;
+            app_.requestTest = nullptr;
             PostQuitMessage(0);
             return 0;
 

@@ -24,6 +24,9 @@ public:
     void Relayout();
     void ApplyDpi();
 
+    // Path of the selected row, if any.
+    std::vector<std::wstring> SelectedPaths() const;
+
 private:
     struct RowRef {
         int entry = -1;
@@ -37,6 +40,8 @@ private:
     void RebuildTrackbar();
     void Rebuild();
     void UpdateLabels();
+    void ShowContextMenu(int row, POINT pt);
+    void HandleContextCommand(int cmd, int row);
     bool MatchFilter(const std::wstring& path) const;
     const FileVersion* VersionAt(const RowRef& r) const;
     const std::wstring* PathAt(const RowRef& r) const;

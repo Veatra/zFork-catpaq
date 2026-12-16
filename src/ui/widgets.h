@@ -15,6 +15,18 @@ struct ListColumn {
     int format;       // LVCFMT_*
 };
 
+// One entry of a batched layout pass (see DeferMoveWindows).
+struct WindowMove {
+    HWND hwnd;
+    int x, y, cx, cy;
+};
+
+// Moves a set of child windows in one atomic pass (BeginDeferWindowPos), so
+// no control is ever painted over the old position of another one, then
+// repaints the uncovered parent area (with WS_CLIPCHILDREN this only touches
+// the gaps, which is what removes "Ref esh"-style stale pixels after resizes).
+void DeferMoveWindows(HWND parent, const WindowMove* moves, int count);
+
 // Creates a virtual (LVS_OWNERDATA) report-mode ListView. Rows are provided by
 // the parent through WM_NOTIFY / LVN_GETDISPINFOW.
 HWND CreateVirtualListView(HWND parent, int id, const std::vector<ListColumn>& cols, UINT dpi);

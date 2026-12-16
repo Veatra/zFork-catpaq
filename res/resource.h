@@ -6,6 +6,10 @@
 #define IDR_ACCEL               102
 #define IDI_APPICON             103
 
+// Dialog templates
+#define IDD_PASSWORD            201
+#define IDD_EXTRACT             202
+
 // File menu
 #define ID_FILE_OPEN            40001
 #define ID_FILE_CLOSE           40002
@@ -30,6 +34,14 @@
 
 // Help menu
 #define ID_HELP_ABOUT           40030
+
+// Context (right-click) menus, built at run time
+#define IDM_CTX_EXTRACT_SELECTED 41001
+#define IDM_CTX_EXTRACT_LATEST   41002
+#define IDM_CTX_TEST             41003
+#define IDM_CTX_TEST_ALL         41004
+#define IDM_CTX_OPEN             41005
+#define IDM_CTX_REFRESH          41006
 
 // Main window controls
 #define IDC_TAB                 1001
@@ -60,6 +72,28 @@
 // Log view controls
 #define IDC_LOG_PROGRESS        1301
 #define IDC_LOG_EDIT            1302
+
+// Password dialog controls
+#define IDC_PW_LABEL            2001
+#define IDC_PW_EDIT             2002
+#define IDC_PW_REMEMBER         2003
+
+// Extract dialog controls
+#define IDC_EX_SUMMARY          2101
+#define IDC_EX_DEST_LABEL       2102
+#define IDC_EX_DEST             2103
+#define IDC_EX_BROWSE           2104
+#define IDC_EX_UNTIL_LABEL      2105
+#define IDC_EX_UNTIL            2106
+#define IDC_EX_FIND_LABEL       2107
+#define IDC_EX_FIND             2108
+#define IDC_EX_REPLACE_LABEL    2109
+#define IDC_EX_REPLACE          2110
+#define IDC_EX_FORCE            2111
+#define IDC_EX_SELECTED         2112
+#define IDC_EX_ALL              2113
+#define IDC_EX_ALLVERSIONS      2114
+#define IDC_EX_NOTE             2115
 
 // Settings view controls
 #define IDC_SET_HEADER          1401
