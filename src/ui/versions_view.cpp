@@ -257,10 +257,18 @@ void VersionsView::UpdateLabels() {
 
 std::vector<std::wstring> VersionsView::SelectedPaths() const {
     std::vector<std::wstring> paths;
-    const int row = SelectedListIndex(list_);
-    if (row >= 0 && row < (int)rows_.size()) {
+    for (int row : SelectedListIndices(list_)) {
+        if (row < 0 || row >= (int)rows_.size()) continue;
         const std::wstring* path = PathAt(rows_[(size_t)row]);
-        if (path) paths.push_back(*path);
+        if (!path) continue;
+        bool seen = false;
+        for (const auto& existing : paths) {
+            if (EqualsNoCase(existing, *path)) {
+                seen = true;
+                break;
+            }
+        }
+        if (!seen) paths.push_back(*path);
     }
     return paths;
 }
@@ -295,12 +303,31 @@ void VersionsView::HandleContextCommand(int cmd, int row) {
     const FileVersion* fv = VersionAt(ref);
     const std::wstring* path = PathAt(ref);
     if (!fv || !path) return;
-    if (cmd == IDM_CTX_EXTRACT_SELECTED) {
-        // -until restores the file as it was at that version; a deletion
+    if (cmd == IDM_CTX_EXTRACT_SELECTED || cmd == IDM_CTX_EXTRACT_LATEST) {
+        // Collect every selected row (not only the clicked one); when the
+        // clicked row is not part of the selection use it alone.
+        std::vector<std::wstring> paths;
+        auto addPath = [&](int r) {
+            if (r < 0 || r >= (int)rows_.size()) return;
+            const std::wstring* p = PathAt(rows_[(size_t)r]);
+            if (!p) return;
+            for (const auto& existing : paths) {
+                if (EqualsNoCase(existing, *p)) return;
+            }
+            paths.push_back(*p);
+        };
+        const std::vector<int> selected = SelectedListIndices(list_);
+        const bool rowSelected = std::find(selected.begin(), selected.end(), row) != selected.end();
+        if (rowSelected) {
+            for (int r : selected) addPath(r);
+        } else {
+            addPath(row);
+        }
+        if (paths.empty()) paths.push_back(*path);
+        // -until restores the files as they were at that version; a deletion
         // tombstone has no content, so fall back to the latest version.
-        if (app_->requestExtract) app_->requestExtract({*path}, fv->deleted ? 0 : fv->version);
-    } else if (cmd == IDM_CTX_EXTRACT_LATEST) {
-        if (app_->requestExtract) app_->requestExtract({*path}, 0);
+        const int until = (cmd == IDM_CTX_EXTRACT_SELECTED && !fv->deleted) ? fv->version : 0;
+        if (app_->requestExtract) app_->requestExtract(paths, until);
     }
 }
 
@@ -387,9 +414,23 @@ LRESULT VersionsView::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
                 }
                 return 0;
             }
+            if (hdr->code == LVN_KEYDOWN) {
+                auto* kd = reinterpret_cast<NMLVKEYDOWN*>(lParam);
+                if (HandleListKeyDown(list_, kd)) return 0;
+                break;
+            }
             if (hdr->code == NM_RCLICK) {
                 auto* ia = reinterpret_cast<NMITEMACTIVATE*>(lParam);
                 if (ia->iItem >= 0) {
+                    // Preserve a multi-selection when right-clicking inside it.
+                    const LRESULT state = SendMessageW(list_, LVM_GETITEMSTATE, (WPARAM)ia->iItem, LVIS_SELECTED);
+                    if ((state & LVIS_SELECTED) == 0) {
+                        LVITEMW clear{};
+                        clear.mask = LVIF_STATE;
+                        clear.state = 0;
+                        clear.stateMask = LVIS_SELECTED;
+                        SendMessageW(list_, LVM_SETITEMSTATE, (WPARAM)-1, (LPARAM)&clear);
+                    }
                     LVITEMW it{};
                     it.mask = LVIF_STATE;
                     it.state = LVIS_SELECTED | LVIS_FOCUSED;

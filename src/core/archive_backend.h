@@ -1,6 +1,6 @@
-// Operations the UI can request from a backend. Phase 2A implements List,
-// Extract and Test through BackendExe; Phase 2B (direct static embedding)
-// implements the same set plus Add/Hash without any subprocess.
+// Operations the UI can request from a backend. BackendExe implements List,
+// Extract, Add and Test through zpaqfranz.exe; Hash and the direct static
+// embedding (BackendStatic) remain deferred.
 #pragma once
 
 #include <windows.h>
@@ -34,6 +34,7 @@ enum OpFlag : uint32_t {
     kOpVerbose     = 1u << 1,
     kOpAllVersions = 1u << 2,
     kOpTestOnly    = 1u << 3,
+    kOpLongPath    = 1u << 4,
 };
 
 struct OpRequest {
@@ -47,6 +48,9 @@ struct OpRequest {
     bool allVersions = false;          // -all (list/extract/test)
     std::wstring findText;             // -find
     std::wstring replaceText;          // -replace
+    std::wstring comment;              // -comment (Add)
+    int compressionLevel = 1;          // -m0..-m5 (Add)
+    int threads = 0;                   // -threads N (0 = auto, Add)
     uint32_t flags = 0;
 };
 

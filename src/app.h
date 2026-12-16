@@ -45,6 +45,8 @@ struct AppState {
     std::function<void(const std::vector<std::wstring>&, int)> requestExtract;
     // files to test (empty = whole archive) and -all (every version)
     std::function<void(const std::vector<std::wstring>&, bool)> requestTest;
+    // files/folders to pre-fill in the Add to Archive dialog
+    std::function<void(const std::vector<std::wstring>&)> requestAdd;
 
     int Scale(int px) const { return MulDiv(px, (int)dpi, 96); }
 

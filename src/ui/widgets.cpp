@@ -8,7 +8,7 @@ namespace catpaq {
 HWND CreateVirtualListView(HWND parent, int id, const std::vector<ListColumn>& cols, UINT dpi) {
     HWND lv = CreateWindowExW(WS_EX_CLIENTEDGE, L"SysListView32", L"",
                               WS_CHILD | WS_VISIBLE | WS_TABSTOP | LVS_REPORT | LVS_OWNERDATA |
-                                  LVS_SHOWSELALWAYS | LVS_SINGLESEL | LVS_NOSORTHEADER,
+                                  LVS_SHOWSELALWAYS | LVS_NOSORTHEADER,
                               0, 0, 100, 100, parent, (HMENU)(INT_PTR)id, nullptr, nullptr);
     if (!lv) return nullptr;
 
@@ -58,6 +58,35 @@ void SetVirtualRowCount(HWND lv, int count) {
 int SelectedListIndex(HWND lv) {
     if (!lv) return -1;
     return (int)SendMessageW(lv, LVM_GETNEXTITEM, (WPARAM)-1, LVNI_SELECTED);
+}
+
+std::vector<int> SelectedListIndices(HWND lv) {
+    std::vector<int> indices;
+    if (!lv) return indices;
+    int index = -1;
+    while ((index = (int)SendMessageW(lv, LVM_GETNEXTITEM, (WPARAM)index, LVNI_SELECTED)) >= 0) {
+        indices.push_back(index);
+    }
+    return indices;
+}
+
+void SelectAllListItems(HWND lv) {
+    if (!lv) return;
+    const int count = (int)SendMessageW(lv, LVM_GETITEMCOUNT, 0, 0);
+    if (count <= 0) return;
+    LVITEMW it{};
+    it.mask = LVIF_STATE;
+    it.state = LVIS_SELECTED;
+    it.stateMask = LVIS_SELECTED;
+    SendMessageW(lv, LVM_SETITEMSTATE, (WPARAM)-1, (LPARAM)&it);
+}
+
+bool HandleListKeyDown(HWND lv, const NMLVKEYDOWN* key) {
+    if (!lv || !key) return false;
+    if (key->wVKey != 'A') return false;
+    if ((GetKeyState(VK_CONTROL) & 0x8000) == 0) return false;
+    SelectAllListItems(lv);
+    return true;
 }
 
 void SetCellText(NMLVDISPINFOW* di, const std::wstring& text) {

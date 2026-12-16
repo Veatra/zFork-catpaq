@@ -29,6 +29,7 @@ MainWindow::MainWindow(AppState& app) : app_(app) {
     app_.requestTest = [this](const std::vector<std::wstring>& files, bool allVersions) {
         OnTestRequested(files, allVersions);
     };
+    app_.requestAdd = [this](const std::vector<std::wstring>& files) { OnAddRequested(files); };
 }
 
 MainWindow::~MainWindow() {
@@ -40,6 +41,7 @@ MainWindow::~MainWindow() {
     app_.requestOpenArchive = nullptr;
     app_.requestExtract = nullptr;
     app_.requestTest = nullptr;
+    app_.requestAdd = nullptr;
     if (font_) {
         DeleteObject(font_);
         font_ = nullptr;
@@ -119,7 +121,7 @@ bool MainWindow::OnCreate() {
     SelectTab(0);
 
     statusPart0_.clear();
-    LogLine(L"Catpaq Win32 0.2.0.0 (Phase 2A) started.", kSevInfo);
+    LogLine(L"Catpaq Win32 0.2.0.0 (Phase 2A + Add) started.", kSevInfo);
     if (app_.backendAvailable && app_.backend) {
         LogLine(L"Backend: " + app_.backend->ExecutablePath(), kSevInfo);
         SetStatusText(L"Ready.");
@@ -181,10 +183,15 @@ void MainWindow::CreateToolbar() {
 }
 
 void MainWindow::CreateStatusBar() {
-    status_ = CreateWindowExW(0, STATUSCLASSNAMEW, nullptr, WS_CHILD | WS_VISIBLE | SBARS_SIZEGRIP, 0, 0, 0, 0, hwnd_,
+    status_ = CreateWindowExW(0, STATUSCLASSNAMEW, nullptr,
+                              WS_CHILD | WS_VISIBLE | SBARS_SIZEGRIP | SBT_TOOLTIPS, 0, 0, 0, 0, hwnd_,
                               (HMENU)(INT_PTR)IDC_STATUSBAR, app_.hInstance, nullptr);
     if (!status_) return;
-    int parts[3] = {300, 600, -1};
+    // Part 0: short status message (~130 px); part 1: wide archive pane
+    // (all remaining width); part 2: backend status (~210 px from the right).
+    const int part0 = app_.Scale(130);
+    const int middle = std::max(part0 + app_.Scale(80), 620);
+    const int parts[3] = {part0, middle, -1};
     SendMessageW(status_, SB_SETPARTS, 3, (LPARAM)parts);
 }
 
@@ -241,7 +248,12 @@ void MainWindow::Layout() {
         RECT sr{};
         GetWindowRect(status_, &sr);
         statusH = sr.bottom - sr.top;
-        const int parts[3] = {std::max(60, cw - app_.Scale(540)), std::max(140, cw - app_.Scale(320)), -1};
+        const int part0 = app_.Scale(130);
+        const int part2Width = app_.Scale(210);
+        int middleRight = cw - part2Width;
+        if (middleRight < part0) middleRight = part0;
+        if (cw > 0 && middleRight > cw) middleRight = cw;
+        const int parts[3] = {part0, middleRight, -1};
         SendMessageW(status_, SB_SETPARTS, 3, (LPARAM)parts);
     }
 
@@ -329,6 +341,7 @@ void MainWindow::UpdateCommandStates() {
     const bool haveArchive = app_.archive != nullptr;
     const bool canOpen = avail && !busy;
     const bool canUseArchive = avail && haveArchive && !busy;
+    const bool canAdd = avail && !busy;
     const bool canClose = haveArchive || busy || !app_.archivePath.empty();
 
     struct State {
@@ -343,7 +356,7 @@ void MainWindow::UpdateCommandStates() {
         {ID_ARCHIVE_EXTRACT_ALL, canUseArchive},
         {ID_ARCHIVE_TEST, canUseArchive},
         {ID_ARCHIVE_TEST_ALL, canUseArchive},
-        {ID_ARCHIVE_ADD, canUseArchive},
+        {ID_ARCHIVE_ADD, canAdd},
         {ID_ARCHIVE_ABORT, busy},
         {ID_VIEW_BROWSE, true},
         {ID_VIEW_VERSIONS, true},
@@ -415,11 +428,14 @@ void MainWindow::OnCommand(int id, int /*code*/) {
         case ID_ARCHIVE_EXTRACT_ALL: OnExtractRequested({}, 0); break;
         case ID_ARCHIVE_TEST: OnTestRequested({}, false); break;
         case ID_ARCHIVE_TEST_ALL: OnTestRequested({}, true); break;
-        case ID_ARCHIVE_ADD:
-            LogLine(L"Add to Archive is deferred to Phase 2B (the dialog and -add JSON flow are not wired yet).",
-                    kSevWarn);
-            SetStatusText(L"Add to Archive is not implemented yet.");
+        case ID_ARCHIVE_ADD: {
+            std::vector<std::wstring> files;
+            if (browse_ && browse_->CurrentMode() == BrowseView::Mode::Filesystem) {
+                files = browse_->SelectedPaths();
+            }
+            OnAddRequested(files);
             break;
+        }
         case ID_ARCHIVE_ABORT: DoAbort(); break;
         case ID_VIEW_BROWSE: SelectTab(0); break;
         case ID_VIEW_VERSIONS: SelectTab(1); break;
@@ -658,6 +674,56 @@ void MainWindow::OnExtractRequested(const std::vector<std::wstring>& files, int 
                             : L"Extracting...");
 }
 
+void MainWindow::OnAddRequested(const std::vector<std::wstring>& files) {
+    if (!app_.backendAvailable || !app_.backend) {
+        SetStatusText(L"zpaqfranz.exe not found - archive operations are disabled.");
+        return;
+    }
+    if (app_.busy) {
+        SetStatusText(L"Another operation is still running.");
+        return;
+    }
+
+    std::wstring initialDir = app_.currentDir;
+    if (initialDir.empty() || !DirectoryExistsW(initialDir)) {
+        initialDir = (!app_.settings.lastDir.empty() && DirectoryExistsW(app_.settings.lastDir))
+                         ? app_.settings.lastDir
+                         : GetExeDirectory();
+    }
+
+    AddOptions opt;
+    if (!PromptAdd(hwnd_, initialDir, files, opt)) {
+        LogLine(L"Add operation cancelled.", kSevInfo);
+        SetStatusText(L"Add cancelled.");
+        return;
+    }
+
+    OpRequest req;
+    req.kind = OpKind::Add;
+    req.archivePath = opt.archivePath;
+    req.files = opt.files;
+    req.compressionLevel = opt.compressionLevel;
+    req.threads = opt.threads;
+    req.destPath = opt.toText;
+    req.findText = opt.findText;
+    req.replaceText = opt.replaceText;
+    req.comment = opt.comment;
+    req.passwordAes = opt.passwordAes;
+    req.passwordFranzen = opt.passwordFranzen;
+    if (opt.force) req.flags |= kOpForce;
+    if (opt.longPath) req.flags |= kOpLongPath;
+    if (opt.verbose) req.flags |= kOpVerbose;
+
+    LogLine(L"Add to archive: " + opt.archivePath + L"  (" + std::to_wstring(opt.files.size()) +
+                L" source item(s), -m" + std::to_wstring(opt.compressionLevel) +
+                (opt.threads > 0 ? L", -threads " + std::to_wstring(opt.threads) : L"") +
+                (opt.force ? L", -force" : L"") + (opt.longPath ? L", -longpath" : L"") +
+                (opt.verbose ? L", -verbose" : L"") + L")",
+            kSevInfo);
+
+    BeginOperation(req, L"Adding to archive...");
+}
+
 void MainWindow::OnTestRequested(const std::vector<std::wstring>& files, bool allVersions) {
     if (!app_.backend) return;
     if (!app_.archive || app_.archivePath.empty()) {
@@ -712,7 +778,11 @@ void MainWindow::OnBackendEvent(BackendEvent* ev) {
             std::wstring phase = p.phase;
             if (phase == L"dec") phase = L"reading archive";
             else if (phase == L"lst") phase = L"listing";
-            else if (phase == L"ext") phase = ev->op == OpKind::Extract ? L"extracting" : L"testing";
+            else if (phase == L"ext") {
+                phase = ev->op == OpKind::Extract ? L"extracting"
+                        : ev->op == OpKind::Add ? L"adding"
+                                                : L"testing";
+            }
             else if (phase == L"prg") phase = L"per-file";
             std::wstring s = std::wstring(OpKindName(ev->op)) + L": " + std::to_wstring(p.percent) + L"%";
             if (p.filePercent >= 0) s += L"  (file " + std::to_wstring(p.filePercent) + L"%)";
@@ -947,6 +1017,7 @@ LRESULT MainWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPa
             app_.requestOpenArchive = nullptr;
             app_.requestExtract = nullptr;
             app_.requestTest = nullptr;
+            app_.requestAdd = nullptr;
             PostQuitMessage(0);
             return 0;
 

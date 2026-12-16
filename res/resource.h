@@ -9,6 +9,7 @@
 // Dialog templates
 #define IDD_PASSWORD            201
 #define IDD_EXTRACT             202
+#define IDD_ADD                 203
 
 // File menu
 #define ID_FILE_OPEN            40001
@@ -42,6 +43,7 @@
 #define IDM_CTX_TEST_ALL         41004
 #define IDM_CTX_OPEN             41005
 #define IDM_CTX_REFRESH          41006
+#define IDM_CTX_ADD_TO_ZPAQ      41007
 
 // Main window controls
 #define IDC_TAB                 1001
@@ -94,6 +96,37 @@
 #define IDC_EX_ALL              2113
 #define IDC_EX_ALLVERSIONS      2114
 #define IDC_EX_NOTE             2115
+
+// Add to Archive dialog controls
+#define IDC_ADD_SUMMARY         2201
+#define IDC_ADD_ARCHIVE_LABEL   2202
+#define IDC_ADD_ARCHIVE         2203
+#define IDC_ADD_BROWSE_ARCHIVE  2204
+#define IDC_ADD_SOURCES_LABEL   2205
+#define IDC_ADD_FILES           2206
+#define IDC_ADD_ADD_FILES       2207
+#define IDC_ADD_ADD_FOLDER      2208
+#define IDC_ADD_REMOVE          2209
+#define IDC_ADD_LEVEL_LABEL     2210
+#define IDC_ADD_LEVEL           2211
+#define IDC_ADD_THREADS_LABEL   2212
+#define IDC_ADD_THREADS         2213
+#define IDC_ADD_AUTO_LABEL      2214
+#define IDC_ADD_FORCE           2215
+#define IDC_ADD_LONGPATH        2216
+#define IDC_ADD_VERBOSE         2217
+#define IDC_ADD_AES_LABEL       2218
+#define IDC_ADD_AES             2219
+#define IDC_ADD_FRANZEN_LABEL   2220
+#define IDC_ADD_FRANZEN         2221
+#define IDC_ADD_TO_LABEL        2222
+#define IDC_ADD_TO              2223
+#define IDC_ADD_FIND_LABEL      2224
+#define IDC_ADD_FIND            2225
+#define IDC_ADD_REPLACE_LABEL   2226
+#define IDC_ADD_REPLACE         2227
+#define IDC_ADD_COMMENT_LABEL   2228
+#define IDC_ADD_COMMENT         2229
 
 // Settings view controls
 #define IDC_SET_HEADER          1401

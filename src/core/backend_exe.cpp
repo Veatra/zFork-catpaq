@@ -59,6 +59,23 @@ int ClampPct(int64_t v) {
     return (int)v;
 }
 
+// Base file name for an archive entry. Handles both slash styles, trailing
+// separators, and Windows drive prefixes (including drive-relative forms such
+// as "B:file.txt", which FileNameOf alone would leave prefixed with "B:").
+std::wstring EntryBaseName(const std::wstring& entry) {
+    std::wstring trimmed = entry;
+    while (!trimmed.empty() && (trimmed.back() == L'\\' || trimmed.back() == L'/')) {
+        trimmed.pop_back();
+    }
+    std::wstring name = FileNameOf(trimmed);
+    if (name.size() >= 2 && name[1] == L':') {
+        name.erase(0, 2);
+        const size_t sep = name.find_last_of(L"\\/");
+        if (sep != std::wstring::npos) name.erase(0, sep + 1);
+    }
+    return name;
+}
+
 } // namespace
 
 BackendExe::BackendExe() = default;
@@ -118,7 +135,24 @@ std::wstring BackendExe::BuildCommandLine(const OpRequest& req, bool redactPassw
         case OpKind::Extract:
             cmd += L" x " + QuoteArg(req.archivePath);
             for (const auto& f : req.files) cmd += L" " + QuoteArg(f);
-            if (!req.destPath.empty()) cmd += L" -to " + QuoteArg(req.destPath);
+            if (!req.destPath.empty()) {
+                if (req.files.empty()) {
+                    // Extract all: -to is the destination folder.
+                    cmd += L" -to " + QuoteArg(req.destPath);
+                } else {
+                    // Explicit selected files: zpaqfranz pairs every -to token
+                    // 1-to-1 with the matching file argument and treats it as
+                    // the exact output file path, not as a parent folder.
+                    // Emit destDir\<basename> for each selected archive entry
+                    // (EntryBaseName handles entries with drive prefixes,
+                    // e.g. "B:/folder/file.txt" -> "file.txt").
+                    for (const auto& f : req.files) {
+                        const std::wstring name = EntryBaseName(f);
+                        const std::wstring target = JoinPath(req.destPath, name.empty() ? f : name);
+                        cmd += L" -to " + QuoteArg(target);
+                    }
+                }
+            }
             if (req.untilVersion > 0) cmd += L" -until " + std::to_wstring(req.untilVersion);
             if (!req.findText.empty()) cmd += L" -find " + QuoteArg(req.findText);
             if (!req.replaceText.empty()) cmd += L" -replace " + QuoteArg(req.replaceText);
@@ -134,15 +168,24 @@ std::wstring BackendExe::BuildCommandLine(const OpRequest& req, bool redactPassw
             if (req.allVersions) cmd += L" -all";
             cmd += L" -catpaqmode -json";
             break;
-        case OpKind::Add:
+        case OpKind::Add: {
             cmd += L" a " + QuoteArg(req.archivePath);
             for (const auto& f : req.files) cmd += L" " + QuoteArg(f);
+            int level = req.compressionLevel;
+            if (level < 0) level = 0;
+            if (level > 5) level = 5;
+            cmd += L" -m" + std::to_wstring(level);
+            if (req.threads > 0) cmd += L" -threads " + std::to_wstring(req.threads);
+            if (req.flags & kOpForce) cmd += L" -force";
+            if (req.flags & kOpLongPath) cmd += L" -longpath";
+            if (req.flags & kOpVerbose) cmd += L" -verbose";
             if (!req.destPath.empty()) cmd += L" -to " + QuoteArg(req.destPath);
             if (!req.findText.empty()) cmd += L" -find " + QuoteArg(req.findText);
             if (!req.replaceText.empty()) cmd += L" -replace " + QuoteArg(req.replaceText);
-            if (req.flags & kOpForce) cmd += L" -force";
+            if (!req.comment.empty()) cmd += L" -comment " + QuoteArg(req.comment);
             cmd += L" -catpaqmode -json";
             break;
+        }
         case OpKind::Hash:
             cmd += L" hash";
             for (const auto& f : req.files) cmd += L" " + QuoteArg(f);
@@ -159,13 +202,13 @@ std::wstring BackendExe::BuildCommandLine(const OpRequest& req, bool redactPassw
 }
 
 bool BackendExe::Start(const OpRequest& req) {
-    if (req.kind == OpKind::Add || req.kind == OpKind::Hash) {
+    if (req.kind == OpKind::Hash) {
         auto* ev = new BackendEvent();
         ev->kind = BackendEventKind::Log;
         ev->op = req.kind;
         ev->severity = kSevWarn;
         ev->text = std::wstring(L"Operation '") + OpKindName(req.kind) +
-                   L"' is not implemented yet (Add/Hash are deferred to Phase 2B).";
+                   L"' is not implemented yet (deferred to the static backend).";
         Post(ev);
         return false;
     }
@@ -365,8 +408,8 @@ void BackendExe::Worker(OpRequest req) {
             ev->data = ready;
             Post(ev);
         } else {
-            // Extract / Test: the listing model is untouched; report success
-            // (per-file messages were already forwarded as Log events).
+            // Extract / Add / Test: the listing model is untouched; report
+            // success (per-file messages were already forwarded as Log events).
             makeLog(std::wstring(OpKindName(req.kind)) + L" finished successfully.", kSevInfo);
         }
     } else if (!wasCancelled) {

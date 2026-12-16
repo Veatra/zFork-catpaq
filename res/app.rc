@@ -105,6 +105,45 @@ BEGIN
 END
 
 /////////////////////////////////////////////////////////////////////////////
+// Add to Archive dialog
+IDD_ADD DIALOGEX 0, 0, 360, 308
+STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Add to Archive"
+FONT 9, "Segoe UI", 400, 0, 0x1
+BEGIN
+    LTEXT           "", IDC_ADD_SUMMARY, 10, 6, 340, 10
+    LTEXT           "Archive file (.zpaq):", IDC_ADD_ARCHIVE_LABEL, 10, 22, 120, 10
+    EDITTEXT        IDC_ADD_ARCHIVE, 10, 34, 280, 14, ES_AUTOHSCROLL
+    PUSHBUTTON      "Browse...", IDC_ADD_BROWSE_ARCHIVE, 296, 33, 54, 15
+    LTEXT           "Files and folders to add:", IDC_ADD_SOURCES_LABEL, 10, 54, 180, 10
+    CONTROL         "", IDC_ADD_FILES, "LISTBOX", LBS_EXTENDEDSEL | LBS_NOINTEGRALHEIGHT | LBS_NOTIFY | WS_BORDER | WS_VSCROLL | WS_TABSTOP, 10, 66, 270, 48
+    PUSHBUTTON      "Add files...", IDC_ADD_ADD_FILES, 286, 66, 64, 15
+    PUSHBUTTON      "Add folder...", IDC_ADD_ADD_FOLDER, 286, 84, 64, 15
+    PUSHBUTTON      "Remove", IDC_ADD_REMOVE, 286, 102, 64, 15
+    LTEXT           "Compression level:", IDC_ADD_LEVEL_LABEL, 10, 122, 66, 10
+    COMBOBOX        IDC_ADD_LEVEL, 78, 120, 60, 80, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "Threads:", IDC_ADD_THREADS_LABEL, 146, 122, 44, 10
+    EDITTEXT        IDC_ADD_THREADS, 192, 120, 30, 14, ES_NUMBER | ES_AUTOHSCROLL
+    LTEXT           "0 = auto", IDC_ADD_AUTO_LABEL, 226, 122, 36, 10
+    CONTROL         "Force (-force)", IDC_ADD_FORCE, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 10, 142, 72, 10
+    CONTROL         "Long paths (-longpath)", IDC_ADD_LONGPATH, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 86, 142, 98, 10
+    CONTROL         "Verbose (-verbose)", IDC_ADD_VERBOSE, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 188, 142, 90, 10
+    LTEXT           "AES key (-key):", IDC_ADD_AES_LABEL, 10, 162, 100, 10
+    EDITTEXT        IDC_ADD_AES, 114, 160, 236, 14, ES_PASSWORD | ES_AUTOHSCROLL
+    LTEXT           "Franzen (-franzen):", IDC_ADD_FRANZEN_LABEL, 10, 182, 100, 10
+    EDITTEXT        IDC_ADD_FRANZEN, 114, 180, 236, 14, ES_PASSWORD | ES_AUTOHSCROLL
+    LTEXT           "-to (path rewrite):", IDC_ADD_TO_LABEL, 10, 204, 100, 10
+    EDITTEXT        IDC_ADD_TO, 114, 202, 236, 14, ES_AUTOHSCROLL
+    LTEXT           "-find:", IDC_ADD_FIND_LABEL, 10, 224, 100, 10
+    EDITTEXT        IDC_ADD_FIND, 114, 222, 236, 14, ES_AUTOHSCROLL
+    LTEXT           "-replace:", IDC_ADD_REPLACE_LABEL, 10, 244, 100, 10
+    EDITTEXT        IDC_ADD_REPLACE, 114, 242, 236, 14, ES_AUTOHSCROLL
+    LTEXT           "-comment:", IDC_ADD_COMMENT_LABEL, 10, 264, 100, 10
+    EDITTEXT        IDC_ADD_COMMENT, 114, 262, 236, 14, ES_AUTOHSCROLL
+    DEFPUSHBUTTON   "Add", IDOK, 242, 286, 50, 15
+    PUSHBUTTON      "Cancel", IDCANCEL, 298, 286, 52, 15
+END
+
 // Version information
 VS_VERSION_INFO VERSIONINFO
  FILEVERSION 0,2,0,0
@@ -125,7 +164,7 @@ BEGIN
             VALUE "InternalName", "catpaq"
             VALUE "OriginalFilename", "catpaq.exe"
             VALUE "ProductName", "Catpaq Win32"
-            VALUE "ProductVersion", "0.2.0.0 (Phase 2A)"
+            VALUE "ProductVersion", "0.2.0.0 (Phase 2A + Add)"
         END
     END
     BLOCK "VarFileInfo"

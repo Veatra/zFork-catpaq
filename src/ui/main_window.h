@@ -51,6 +51,7 @@ private:
     void OpenArchive(const std::wstring& path);
     void CloseArchive();
     void OnExtractRequested(const std::vector<std::wstring>& files, int untilVersion);
+    void OnAddRequested(const std::vector<std::wstring>& files);
     void OnTestRequested(const std::vector<std::wstring>& files, bool allVersions);
     std::vector<std::wstring> CurrentSelection() const;
     bool EnsurePasswords(std::wstring& aes, std::wstring& franzen);

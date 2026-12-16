@@ -402,8 +402,8 @@ void BrowseView::ActivateRow(int visIndex) {
 
 std::vector<std::wstring> BrowseView::SelectedPaths() const {
     std::vector<std::wstring> paths;
-    const int vi = SelectedListIndex(list_);
-    if (vi >= 0 && vi < (int)visible_.size()) {
+    for (int vi : SelectedListIndices(list_)) {
+        if (vi < 0 || vi >= (int)visible_.size()) continue;
         const int ri = visible_[(size_t)vi];
         if (ri >= 0 && ri < (int)allRows_.size()) paths.push_back(allRows_[(size_t)ri].fullPath);
     }
@@ -416,9 +416,12 @@ void BrowseView::ShowContextMenu(int visIndex, POINT pt) {
     if (!menu) return;
 
     const bool hasRow = visIndex >= 0 && visIndex < (int)visible_.size();
+    const bool hasSelection = !SelectedListIndices(list_).empty();
     if (mode_ == Mode::Archive) {
-        AppendMenuW(menu, MF_STRING | (hasRow ? MF_ENABLED : MF_GRAYED), IDM_CTX_EXTRACT_SELECTED,
-                    L"Extract selected entry...");
+        const size_t selectedCount = SelectedListIndices(list_).size();
+        AppendMenuW(menu, MF_STRING | ((hasRow || hasSelection) ? MF_ENABLED : MF_GRAYED),
+                    IDM_CTX_EXTRACT_SELECTED,
+                    selectedCount > 1 ? L"Extract selected entries..." : L"Extract selected entry...");
         AppendMenuW(menu, MF_STRING, IDM_CTX_TEST, L"Test archive");
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(menu, MF_STRING, IDM_CTX_REFRESH, L"Refresh");
@@ -431,6 +434,8 @@ void BrowseView::ShowContextMenu(int visIndex, POINT pt) {
         }
         AppendMenuW(menu, MF_STRING | (isArchive ? MF_ENABLED : MF_GRAYED), IDM_CTX_OPEN,
                     L"Open archive");
+        AppendMenuW(menu, MF_STRING | (hasSelection ? MF_ENABLED : MF_GRAYED), IDM_CTX_ADD_TO_ZPAQ,
+                    L"Add selected to ZPAQ...");
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(menu, MF_STRING, IDM_CTX_REFRESH, L"Refresh");
     }
@@ -448,6 +453,11 @@ void BrowseView::HandleContextCommand(int cmd, int visIndex) {
         case IDM_CTX_EXTRACT_SELECTED: {
             const auto paths = SelectedPaths();
             if (!paths.empty() && app_->requestExtract) app_->requestExtract(paths, 0);
+            break;
+        }
+        case IDM_CTX_ADD_TO_ZPAQ: {
+            const auto paths = SelectedPaths();
+            if (!paths.empty() && app_->requestAdd) app_->requestAdd(paths);
             break;
         }
         case IDM_CTX_TEST:
@@ -557,9 +567,25 @@ LRESULT BrowseView::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPa
                 }
                 return 0;
             }
+            if (hdr->code == LVN_KEYDOWN) {
+                auto* kd = reinterpret_cast<NMLVKEYDOWN*>(lParam);
+                if (HandleListKeyDown(list_, kd)) return 0;
+                break;
+            }
             if (hdr->code == NM_RCLICK) {
                 auto* ia = reinterpret_cast<NMITEMACTIVATE*>(lParam);
                 if (ia->iItem >= 0) {
+                    // Right-clicking an item that is already part of a
+                    // multi-selection keeps the whole selection; clicking an
+                    // unselected item selects only that item.
+                    const LRESULT state = SendMessageW(list_, LVM_GETITEMSTATE, (WPARAM)ia->iItem, LVIS_SELECTED);
+                    if ((state & LVIS_SELECTED) == 0) {
+                        LVITEMW clear{};
+                        clear.mask = LVIF_STATE;
+                        clear.state = 0;
+                        clear.stateMask = LVIS_SELECTED;
+                        SendMessageW(list_, LVM_SETITEMSTATE, (WPARAM)-1, (LPARAM)&clear);
+                    }
                     LVITEMW it{};
                     it.mask = LVIF_STATE;
                     it.state = LVIS_SELECTED | LVIS_FOCUSED;

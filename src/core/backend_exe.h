@@ -1,6 +1,6 @@
 // Phase 1/2A backend: drives the external zpaqfranz.exe and reads its JSONL
-// (-json) protocol from stdout. List, Extract and Test are live; Add and Hash
-// report "not implemented yet" on the Log tab (deferred to Phase 2B).
+// (-json) protocol from stdout. List, Extract, Add and Test are live; Hash
+// reports "not implemented yet" on the Log tab (deferred to the static backend).
 #pragma once
 
 #include <atomic>

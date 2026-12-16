@@ -40,6 +40,13 @@ void CaptureListViewColumns(HWND lv, int* logicalWidths, int count, UINT dpi);
 
 void SetVirtualRowCount(HWND lv, int count);
 int  SelectedListIndex(HWND lv); // -1 when nothing is selected
+// All selected item indexes, in ascending order.
+std::vector<int> SelectedListIndices(HWND lv);
+// Selects every item in the ListView (Ctrl+A).
+void SelectAllListItems(HWND lv);
+// Handles the Ctrl+A key in a ListView LVN_KEYDOWN notification. Returns true
+// when the key was consumed.
+bool HandleListKeyDown(HWND lv, const NMLVKEYDOWN* key);
 
 // Safely copies text into a LVN_GETDISPINFOW cell. Bounds-checks the item
 // index, buffer pointer and length; never trusts caller-provided sizes.
